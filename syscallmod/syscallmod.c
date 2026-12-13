@@ -11,9 +11,12 @@
  *   her zamanki gibi -ENOSYS dondurmeye devam ediyor.
  *
  * Neden sys_call_table degistirilmiyor?
- *   Guncel kernel'lar (Ubuntu 24.04 dahil) cagrilari artik bu tablodan degil,
- *   x64_sys_call() icindeki switch ile dagitiyor. Tabloyu degistirmenin
- *   etkisi yok. Buradaki yontem tabloya ve yazma korumasina hic dokunmaz.
+ *   Yeni kernel'lar (yaklasik 6.9 ve sonrasi) cagrilari artik bu tablodan
+ *   degil, x64_sys_call() icindeki switch ile dagitiyor. Tabloyu degistirmenin
+ *   o kernel'larda etkisi yok. Eski kernel'larda tablo hala kullanilir; bu
+ *   yontem ikisinde de calisir, cunku tanimsiz numaralar her durumda
+ *   __x64_sys_ni_syscall()'a gider. Yontem tabloya ve yazma korumasina
+ *   hic dokunmaz.
  */
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
@@ -269,9 +272,14 @@ static int __init sysmod_init(void)
 
 static void __exit sysmod_exit(void)
 {
-	/* Once yeni cagrilari durdur... */
+	/* Once yeni cagrilari durdur */
 	unregister_kprobe(&sysmod_kprobe);
-	/* ...sonra module_put() ile return arasinda kalmis gorevleri bekle */
+	/*
+	 * Devam eden cagrilarin modul kodundan cikmasini bekle. Bu tam bir
+	 * garanti degildir: module_put() ile fonksiyonun geri donmesi arasinda
+	 * cok kisa bir pencere kalir. Ders projesi icin kabul edilebilir,
+	 * ama bilincli bir sinirlamadir.
+	 */
 	synchronize_rcu_tasks();
 	pr_info("kaldirildi\n");
 }

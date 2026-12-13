@@ -67,9 +67,10 @@ sysmod_dispatch()     -ENOSYS (normal davranış)
 sysmod_log() / sysmod_fileinfo() / sysmod_math()
 ```
 
-Klasik yöntem `sys_call_table` tablosunu değiştirmektir. Güncel kernel'lar çağrıları
-artık bu tablodan değil `x64_sys_call()` içindeki `switch` ile dağıttığı için bu yöntem
-işe yaramaz. Bu modül tabloya ve bellek yazma korumasına dokunmaz, mevcut hiçbir
+Klasik yöntem `sys_call_table` tablosunu değiştirmektir. Yaklaşık 6.9 ve sonrası
+kernel'lar çağrıları artık bu tablodan değil `x64_sys_call()` içindeki `switch` ile
+dağıttığı için tablo değiştirme yöntemi bu kernel'larda işe yaramaz. Ubuntu 24.04'ün
+6.8 çekirdeğinde tablo hâlâ kullanılır; bu modül her iki durumda da çalışır. Bu modül tabloya ve bellek yazma korumasına dokunmaz, mevcut hiçbir
 sistem çağrısını da değiştirmez.
 
 ## Kısıtların karşılanması
