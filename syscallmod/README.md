@@ -12,30 +12,63 @@
 
 ## Gereksinimler
 
-- 64 bit Intel/AMD (x86-64) üzerinde Ubuntu 22.04 veya 24.04. ARM'da derlenmez.
+- 64 bit Intel/AMD (x86-64) işlemci. ARM'da derlenmez.
+- Ubuntu 24.04 ile test edildi: `7.0.0-44-generic` kernel, gcc 13.3.0. Başka kernel sürümlerinde test edilmedi.
+- Kernel başlıkları kurulu olmalı (`linux-headers-$(uname -r)`).
 - Secure Boot kapalı olmalı, yoksa imzasız modül yüklenmez.
 - Denemeleri sanal makinede yapın: kernel modülündeki bir hata sistemi çökertebilir.
-- Proje yolunda boşluk olmamalı (`os proje` gibi). Klasörü örneğin `~/syscallmod` olarak kopyalayın.
+- Proje yolunda boşluk olmamalı.
 
-## Hızlı başlangıç
-
-`syscallmod` klasörünü Ubuntu'da ev dizinine kopyalayın, sonra:
+## Kurulum
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential linux-headers-$(uname -r)
-cd ~/syscallmod
-make check
+sudo apt install -y build-essential linux-headers-$(uname -r) python3
 ```
 
-`make check` modülü derler, yükler, testleri çalıştırır ve modülü kaldırır.
-Sonunda `Tum testler basarili.` ve ardından `Sistem cagrilari yok (modul yuklu degil).` yazmalıdır.
+## Hızlı başlangıç
 
-Yalnızca derlemek için `make`, derleme çıktılarını silmek için `make clean` kullanın.
+Proje ana klasöründe (`linux-kernel-modul/`) şu komutları sırayla çalıştırın:
+
+```bash
+cd syscallmod
+make clean
+make
+make check
+cd ..
+python3 test/test_syscallmod.py
+```
+
+`make check` modülü derler, yükler, C test programını çalıştırır ve modülü kaldırır.
+Beklenen son satırlar:
+
+```
+Tum testler basarili.
+Sistem cagrilari yok (modul yuklu degil).
+```
+
+`python3 test/test_syscallmod.py` modülü kendisi yükler ve kaldırır. Sudo şifresi isteyebilir. Komutu `sudo python3` ile çalıştırmayın, testler normal kullanıcı olarak yapılmalıdır. Beklenen son satır:
+
+```
+Tum testler basarili (27 kontrol).
+```
+
+## Testler
+
+İki test katmanı vardır:
+
+- **`make check`** (`syscallmod/sysmod_test.c`): C test programını çalıştırır. Mesaj, dosya bilgisi ve matematik işlemlerini ve hata durumlarını sınar.
+- **`test/test_syscallmod.py`**: Modülü yükler, kaldırır ve yeniden yükler. Çağrıları `ctypes` ile doğrudan çağırır. 27 kontrol içerir:
+  - Yüklemeden önce ENOSYS, yüklendikten sonra çalışma, kaldırıldıktan sonra tekrar ENOSYS
+  - Mesajın `dmesg` çıktısında görünmesi
+  - `/etc/passwd` bilgisinin `os.stat` ile aynı olması, geçici dosyanın boyut ve izinlerinin doğru okunması
+  - Dört işlem ve `%` sonuçları, sıfıra bölme, taşma ve geçersiz girdi hataları
+  - NULL ve kernel adresi girdilerinin EFAULT ile reddedilmesi
 
 ## Elle kullanım
 
 ```bash
+cd syscallmod
 ./sysmod_test durum              # modül yüklü değil
 sudo insmod syscallmod.ko
 ./sysmod_test durum              # çağrılar kullanılabilir
@@ -44,9 +77,28 @@ sudo insmod syscallmod.ko
 ./sysmod_test info /etc/passwd
 ./sysmod_test math 12 '*' 30     # * tırnak içinde yazılmalı
 
-sudo dmesg | tail
+sudo dmesg | grep syscallmod
 sudo rmmod syscallmod
 ```
+
+## Derleme uyarıları
+
+`make` sırasında şu uyarılar görülebilir:
+
+```
+warning: the compiler differs from the one used to build the kernel
+warning: pahole version differs from the one used to build the kernel
+```
+
+Bunlar derlemeyi engellemez ve modülün çalışmasını etkilemez. Birincisi, kernel'ı derleyen gcc sürümü ile sizin gcc sürümünüz arasındaki küçük farktır. İkincisi, `pahole` (dwarves paketi) kurulu değilse çıkar; BTF bilgisi üretilmez, ama modül yine çalışır.
+
+## Sorun giderme
+
+- **`make: *** /lib/modules/.../build: No such file or directory`**: Kernel başlıkları kurulu değil. `sudo apt install linux-headers-$(uname -r)` komutunu çalıştırın.
+- **`insmod: ERROR: ... Invalid module format` veya vermagic hatası**: Eski bir derleme çıktısı kullanılıyor. `make clean` ve sonra `make` çalıştırın.
+- **`make` "No targets" hatası veriyor**: Komutu proje ana klasöründe değil, `syscallmod/` içinde çalıştırın.
+- **Python testi "syscallmod.ko yok" diyor**: Önce `syscallmod/` içinde `make` çalıştırın.
+- **Python testi "Modul zaten yuklu" diyor**: `sudo rmmod syscallmod` ile önceki yüklemeyi kaldırın.
 
 ## Nasıl çalışır?
 
@@ -67,11 +119,7 @@ sysmod_dispatch()     -ENOSYS (normal davranış)
 sysmod_log() / sysmod_fileinfo() / sysmod_math()
 ```
 
-Klasik yöntem `sys_call_table` tablosunu değiştirmektir. Yaklaşık 6.9 ve sonrası
-kernel'lar çağrıları artık bu tablodan değil `x64_sys_call()` içindeki `switch` ile
-dağıttığı için tablo değiştirme yöntemi bu kernel'larda işe yaramaz. Ubuntu 24.04'ün
-6.8 çekirdeğinde tablo hâlâ kullanılır; bu modül her iki durumda da çalışır. Bu modül tabloya ve bellek yazma korumasına dokunmaz, mevcut hiçbir
-sistem çağrısını da değiştirmez.
+Klasik yöntem `sys_call_table` tablosunu değiştirmektir. Yaklaşık 6.9 ve sonrası kernel'lar çağrıları artık bu tablodan değil `x64_sys_call()` içindeki `switch` ile dağıttığı için tablo değiştirme yöntemi bu kernel'larda işe yaramaz. Bu modül tabloya ve bellek yazma korumasına dokunmaz, mevcut hiçbir sistem çağrısını da değiştirmez. Yalnızca tanımsız numaraları yakalar.
 
 ## Kısıtların karşılanması
 
@@ -88,11 +136,20 @@ Güvenlik önlemleri:
 - Dosya yolu, çağıran kullanıcının yetkileriyle çözülür.
 - Mesaj uzunluğu ve hızı sınırlıdır, kontrol karakterleri temizlenir.
 - Taşma, sıfıra bölme ve `S64_MIN / -1` durumları hata döndürür.
-- Bir çağrı sürerken modül kaldırılamaz.
+- Çağrı sürerken modül kaldırılamaz (`try_module_get` / `module_put`). Ancak kaynak kodda belirtildiği gibi, çok kısa bir yarış penceresi kalabilir.
+
+## Sınırlamalar
+
+- Modül kernel ağacının dışında derlenir ve imzasızdır. Kernel "tainted" olarak işaretlenir.
+- Kprobe, `__x64_sys_ni_syscall` adlı bir kernel iç fonksiyonuna bağlıdır. Kernel sürümü değişirse çalışmayabilir.
+- Log mesajı en fazla 255 karakterdir. Matematik yalnızca 64 bit işaretli tamsayılarla çalışır.
+- 32 bit uyumluluk (compat) çağrıları işlenmez.
 
 ## Dosyalar
 
 - `syscallmod.c`: kernel modülü
 - `sysmod_syscall.h`: çağrı numaraları ve ortak veri yapıları
-- `sysmod_test.c`: test ve komut satırı programı
-- `Makefile`: derleme ve test
+- `sysmod_test.c`: C test ve komut satırı programı
+- `Makefile`: derleme, test (`make check`) ve temizleme (`make clean`)
+- `../test/test_syscallmod.py`: uçtan uca Python testi
+- `../sysmod/`: aynı işlemleri `ioctl` ile yapan karşılaştırma modülü (bu projenin ana konusu değildir)
